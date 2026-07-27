@@ -133,7 +133,12 @@ app.get('/api/staff/profile/:staff_id', cacheMiddleware(10), async (req, res) =>
 app.post('/api/attendance/check-in', async (req, res) => {
   const { staff_id, lat, lng } = req.body;
   const istDate = moment().tz("Asia/Kolkata").format("YYYY-MM-DD");
+  const currentMonth = istDate.slice(0, 7);
   const istTime = moment().tz("Asia/Kolkata").toISOString();
+
+  // Salary Lock Check
+  const { data: salaryCheck } = await supabase.from('salary_payments').select('id').eq('staff_id', staff_id).eq('month_year', currentMonth).single();
+  if (salaryCheck) return res.status(403).json({ error: 'Salary already processed for this month. Attendance is locked.' });
 
   const { data: existing } = await supabase.from('staff_attendance').select('*').eq('staff_id', staff_id).eq('date', istDate).single();
   if (existing) return res.status(400).json({ error: 'Already checked in today' });
@@ -162,7 +167,12 @@ app.post('/api/attendance/check-in', async (req, res) => {
 app.post('/api/attendance/check-out', async (req, res) => {
   const { staff_id, lat, lng } = req.body;
   const istDate = moment().tz("Asia/Kolkata").format("YYYY-MM-DD");
+  const currentMonth = istDate.slice(0, 7);
   const istTime = moment().tz("Asia/Kolkata").toISOString();
+
+  // Salary Lock Check
+  const { data: salaryCheck } = await supabase.from('salary_payments').select('id').eq('staff_id', staff_id).eq('month_year', currentMonth).single();
+  if (salaryCheck) return res.status(403).json({ error: 'Salary already processed for this month. Attendance is locked.' });
 
   const { error } = await supabase.from('staff_attendance').update({ 
       check_out: istTime, check_out_lat: lat, check_out_lng: lng 
@@ -282,6 +292,15 @@ app.get('/api/hr/leaves', cacheMiddleware(15), async (req, res) => {
 app.put('/api/hr/leaves/:id', async (req, res) => {
     const { id } = req.params;
     const { status } = req.body;
+
+    // Salary Lock Check
+    const { data: leaveData } = await supabase.from('staff_leaves').select('staff_id, start_date').eq('id', id).single();
+    if (leaveData) {
+        const leaveMonth = leaveData.start_date.substring(0, 7);
+        const { data: salaryCheck } = await supabase.from('salary_payments').select('id').eq('staff_id', leaveData.staff_id).eq('month_year', leaveMonth).single();
+        if (salaryCheck) return res.status(403).json({ error: 'Salary already processed for this month. Leave status is locked.' });
+    }
+
     const { error } = await supabase
       .from('staff_leaves')
       .update({ status })

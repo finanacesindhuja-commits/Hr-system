@@ -147,7 +147,7 @@ export default function HRDashboard() {
       fetchLeaves();
       showToast('Leave status updated');
     } catch (err) {
-      showToast('Failed to update leave', 'error');
+      showToast(err.response?.data?.error || 'Failed to update leave', 'error');
     }
   };
 
