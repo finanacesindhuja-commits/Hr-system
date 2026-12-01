@@ -56,6 +56,7 @@ function MapViewportSync({ points }) {
 
 export default function AttendancePinModal({ record, onClose }) {
   const [routeState, setRouteState] = useState({ key: '', points: [] });
+  const [useOsmFallback, setUseOsmFallback] = useState(false);
 
   const recordKey = record ? `${record.staff_id}-${record.date}` : '';
   const loading = Boolean(record) && routeState.key !== recordKey;
@@ -205,13 +206,24 @@ export default function AttendancePinModal({ record, onClose }) {
         {/* Map Area */}
         <div className="h-[380px] relative bg-slate-950">
           {allPoints.length > 0 ? (
-            <MapContainer center={center} zoom={15} style={{ height: '100%', width: '100%' }}>
-              <MapViewportSync points={allPoints} />
-              <TileLayer
-                url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-                attribution="&copy; OpenStreetMap &copy; CARTO"
-                maxZoom={19}
-              />
+            <div className="absolute inset-0">
+              <MapContainer center={center} zoom={15} style={{ height: '100%', width: '100%' }}>
+                <MapViewportSync points={allPoints} />
+                <TileLayer
+                  key={useOsmFallback ? 'osm' : 'carto'}
+                  url={
+                    useOsmFallback
+                      ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+                      : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
+                  }
+                  attribution={useOsmFallback ? '&copy; OpenStreetMap contributors' : '&copy; OpenStreetMap &copy; CARTO'}
+                  maxZoom={19}
+                  eventHandlers={{
+                    tileerror: () => {
+                      if (!useOsmFallback) setUseOsmFallback(true);
+                    },
+                  }}
+                />
 
               {polyline.length > 1 && (
                 <Polyline
@@ -249,7 +261,8 @@ export default function AttendancePinModal({ record, onClose }) {
                   </Popup>
                 </Marker>
               )}
-            </MapContainer>
+              </MapContainer>
+            </div>
           ) : (
             <div className="h-full flex flex-col items-center justify-center text-slate-500 p-6 text-center">
               <MapPin className="w-10 h-10 mb-3 opacity-30" />

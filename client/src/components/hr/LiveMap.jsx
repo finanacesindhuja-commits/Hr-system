@@ -120,6 +120,7 @@ export default function LiveMap({ socket, staff, attendance }) {
   const [route, setRoute] = useState([]); // [[lat,lng], ...]
   const [loadingRoute, setLoadingRoute] = useState(false);
   const [routeNotice, setRouteNotice] = useState('');
+  const [useOsmFallback, setUseOsmFallback] = useState(false);
   const movingTimers = useRef({});
   const liveSocketDotsRef = useRef({});
 
@@ -444,14 +445,25 @@ export default function LiveMap({ socket, staff, attendance }) {
       </div>
 
       {/* Map */}
-      <div className="flex-1 relative z-10 min-h-[400px]">
-        <MapContainer center={centerPosition} zoom={13} style={{ height: '100%', width: '100%', background: '#020617' }}>
-          <MapInvalidator />
-          <TileLayer
-            url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-            attribution='&copy; OpenStreetMap &copy; CARTO'
-            maxZoom={19}
-          />
+      <div className="flex-1 relative z-10 min-h-[450px]">
+        <div className="absolute inset-0">
+          <MapContainer center={centerPosition} zoom={13} style={{ height: '100%', width: '100%', background: '#020617' }}>
+            <MapInvalidator />
+            <TileLayer
+              key={useOsmFallback ? 'osm' : 'carto'}
+              url={
+                useOsmFallback
+                  ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+                  : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
+              }
+              attribution={useOsmFallback ? '&copy; OpenStreetMap contributors' : '&copy; OpenStreetMap &copy; CARTO'}
+              maxZoom={19}
+              eventHandlers={{
+                tileerror: () => {
+                  if (!useOsmFallback) setUseOsmFallback(true);
+                },
+              }}
+            />
 
           {/* All staff markers */}
           {dots.map((dot) => {
@@ -512,8 +524,9 @@ export default function LiveMap({ socket, staff, attendance }) {
             <Marker position={route[0]} icon={pinIcon('#10b981', '● POINT')} />
           )}
 
-          <FitBounds path={route.length > 0 ? route : null} markers={route.length === 0 ? dots : null} resetKey={fitResetKey} />
-        </MapContainer>
+            <FitBounds path={route.length > 0 ? route : null} markers={route.length === 0 ? dots : null} resetKey={fitResetKey} />
+          </MapContainer>
+        </div>
 
         <style dangerouslySetInnerHTML={{ __html: `
           .premium-popup .leaflet-popup-content-wrapper { background:white; border-radius:12px; padding:0; box-shadow:0 10px 30px rgba(0,0,0,0.3); }
