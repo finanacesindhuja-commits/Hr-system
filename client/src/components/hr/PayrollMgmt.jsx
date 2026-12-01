@@ -1,49 +1,53 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { Calendar, Search, RefreshCw, CheckCircle2 } from 'lucide-react';
+import { Calendar, RefreshCw, CheckCircle2 } from 'lucide-react';
 import axios from 'axios';
+import { getCurrentMonthIST, getPreviousMonthIST } from '../../utils/dateUtils';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
 const api = axios.create({ baseURL: `${BASE_URL}/api` });
 
-export default function PayrollMgmt({ staff }) {
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    const d = new Date();
-    d.setMonth(d.getMonth() - 1); // Default to PREVIOUS month
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  });
+export default function PayrollMgmt({ staff, onShowToast }) {
+  const [selectedMonth, setSelectedMonth] = useState(() => getPreviousMonthIST());
   const [attendanceStats, setAttendanceStats] = useState({});
   const [paymentHistory, setPaymentHistory] = useState([]);
   const [adjustments, setAdjustments] = useState({}); // { staff_id: deductions }
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    fetchPayrollData();
-  }, [selectedMonth]);
+  const notify = useCallback((msg, type = 'success') => {
+    if (onShowToast) onShowToast(msg, type);
+    else alert(msg);
+  }, [onShowToast]);
 
-  const fetchPayrollData = async () => {
+  const fetchPayrollData = useCallback(async () => {
     setLoading(true);
     try {
       const [statsRes, historyRes] = await Promise.all([
         api.get(`/hr/payroll/stats/${selectedMonth}`),
         api.get(`/hr/payroll/history/${selectedMonth}`)
       ]);
-      setAttendanceStats(statsRes.data);
-      setPaymentHistory(historyRes.data);
+      setAttendanceStats(statsRes.data || {});
+      setPaymentHistory(historyRes.data || []);
     } catch (err) {
       console.error('Payroll Fetch Error:', err);
+      notify(err.response?.data?.error || 'Failed to load payroll data', 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedMonth, notify]);
+
+  useEffect(() => {
+    fetchPayrollData();
+  }, [fetchPayrollData]);
 
   const handleDisburse = async (s) => {
-    const presentDays = attendanceStats[s.staff_id] || 0;
+    const normalizedId = String(s.staff_id || '').trim().toUpperCase();
+    const presentDays = attendanceStats[normalizedId] ?? attendanceStats[s.staff_id] ?? 0;
     const baseVal = parseFloat(s.base_salary || 0);
     const deductionVal = parseFloat(adjustments[s.staff_id] || 0);
     const netSalary = baseVal - deductionVal;
 
-    if (netSalary < 0) return alert('Deductions cannot exceed Base Salary!');
+    if (netSalary < 0) return notify('Deductions cannot exceed Base Salary!', 'error');
 
     try {
       await api.post('/hr/payroll/disburse', {
@@ -54,19 +58,20 @@ export default function PayrollMgmt({ staff }) {
         deductions: deductionVal,
         net_salary: netSalary
       });
-      alert(`Salary disbursed for ${s.name}`);
+      notify(`Salary disbursed for ${s.name}`);
       fetchPayrollData();
     } catch (err) {
-      alert('Disbursement failed');
+      notify(err.response?.data?.error || 'Disbursement failed', 'error');
     }
   };
 
-  const isPaid = (staffId) => paymentHistory.some(p => p.staff_id === staffId);
+  const currentMonth = getCurrentMonthIST();
+  const previousMonth = getPreviousMonthIST();
 
   return (
     <div className="space-y-6">
       {/* Payroll Header */}
-      <div className="glass-card flex flex-col sm:flex-row gap-4 justify-between items-center p-6 border-b border-white/10">
+      <div className="glass-card flex flex-col lg:flex-row gap-4 justify-between items-center p-6 border-b border-white/10">
         <div className="flex items-center gap-3">
           <Calendar className="w-6 h-6 text-cyan-400" />
           <div>
@@ -75,7 +80,27 @@ export default function PayrollMgmt({ staff }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={() => setSelectedMonth(previousMonth)}
+            className={`px-3 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${
+              selectedMonth === previousMonth
+                ? 'bg-cyan-500 text-white border-cyan-500'
+                : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+            }`}
+          >
+            Last Month
+          </button>
+          <button
+            onClick={() => setSelectedMonth(currentMonth)}
+            className={`px-3 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${
+              selectedMonth === currentMonth
+                ? 'bg-cyan-500 text-white border-cyan-500'
+                : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+            }`}
+          >
+            This Month
+          </button>
           <input 
             type="month" 
             className="bg-white/5 border border-white/10 rounded-xl p-3 text-sm focus:border-cyan-500 outline-none text-white"
@@ -93,8 +118,11 @@ export default function PayrollMgmt({ staff }) {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {staff.map(s => {
-          const presentDays = attendanceStats[s.staff_id] || 0;
-          const paidRecord = paymentHistory.find(p => p.staff_id === s.staff_id);
+          const normalizedId = String(s.staff_id || '').trim().toUpperCase();
+          const presentDays = attendanceStats[normalizedId] ?? attendanceStats[s.staff_id] ?? 0;
+          const paidRecord = paymentHistory.find(
+            p => String(p.staff_id || '').trim().toUpperCase() === normalizedId
+          );
           
           return (
             <motion.div 

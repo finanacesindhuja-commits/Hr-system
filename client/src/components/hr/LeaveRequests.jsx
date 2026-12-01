@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { Calendar, CheckCircle, XCircle, Clock } from 'lucide-react';
+import { getCurrentMonthIST, getPreviousMonthIST } from '../../utils/dateUtils';
 
 export default function LeaveRequests({ leaves, onUpdate, selectedMonth, onMonthChange }) {
   const [filter, setFilter] = useState('Pending');
+  const currentMonth = getCurrentMonthIST();
+  const previousMonth = getPreviousMonthIST();
 
   const filtered = leaves.filter(l =>
     filter === 'All' ? true : l.status === filter
@@ -12,6 +15,14 @@ export default function LeaveRequests({ leaves, onUpdate, selectedMonth, onMonth
     Pending: leaves.filter(l => l.status === 'Pending').length,
     Approved: leaves.filter(l => l.status === 'Approved').length,
     Rejected: leaves.filter(l => l.status === 'Rejected').length,
+    All: leaves.length,
+  };
+
+  const selectMonth = (month) => {
+    onMonthChange(month);
+    if (month !== currentMonth && filter === 'Pending') {
+      setFilter('All');
+    }
   };
 
   const statusColor = (s) => {
@@ -30,15 +41,35 @@ export default function LeaveRequests({ leaves, onUpdate, selectedMonth, onMonth
     <div className="space-y-6">
 
       {/* Header: Month Picker + Stats */}
-      <div className="glass-card p-4 flex flex-col sm:flex-row gap-4 justify-between items-center">
-        <div className="flex items-center gap-3">
+      <div className="glass-card p-4 flex flex-col lg:flex-row gap-4 justify-between items-center">
+        <div className="flex flex-wrap items-center gap-3">
           <Calendar className="w-5 h-5 text-cyan-400" />
           <input
             type="month"
             value={selectedMonth}
-            onChange={e => onMonthChange(e.target.value)}
+            onChange={e => selectMonth(e.target.value)}
             className="bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-cyan-500"
           />
+          <button
+            onClick={() => selectMonth(currentMonth)}
+            className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest border transition-all ${
+              selectedMonth === currentMonth
+                ? 'bg-cyan-500 text-white border-cyan-500'
+                : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+            }`}
+          >
+            This Month
+          </button>
+          <button
+            onClick={() => selectMonth(previousMonth)}
+            className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest border transition-all ${
+              selectedMonth === previousMonth
+                ? 'bg-cyan-500 text-white border-cyan-500'
+                : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+            }`}
+          >
+            Last Month
+          </button>
         </div>
         <div className="flex gap-3 text-xs font-bold uppercase tracking-widest">
           <span className="text-amber-400">⏳ {counts.Pending} Pending</span>
@@ -59,7 +90,7 @@ export default function LeaveRequests({ leaves, onUpdate, selectedMonth, onMonth
                 : 'bg-white/5 border-white/10 text-slate-400 hover:bg-white/10'
             }`}
           >
-            {f}
+            {f} ({counts[f]})
           </button>
         ))}
       </div>

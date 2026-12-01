@@ -59,8 +59,8 @@ export default function StaffRegistry({ staff, searchTerm, setSearchTerm, onEdit
           </thead>
           <tbody className="divide-y divide-white/5">
             {staff.filter(s => 
-              s.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-              s.staff_id.toLowerCase().includes(searchTerm.toLowerCase())
+              (s.name || '').toLowerCase().includes(searchTerm.toLowerCase()) || 
+              (s.staff_id || '').toLowerCase().includes(searchTerm.toLowerCase())
             ).map((s) => (
               <tr key={s.staff_id} className="hover:bg-white/[0.02] group transition-colors">
                 <td className="p-4">

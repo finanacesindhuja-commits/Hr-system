@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 import { io } from 'socket.io-client';
+import { getTodayIST, getCurrentMonthIST } from '../utils/dateUtils';
 
 // UI Components
 import { StatCard, TabButton } from '../components/hr/UI';
@@ -29,7 +30,7 @@ const api = axios.create({ baseURL: `${BASE_URL}/api` });
 const socket = io(BASE_URL);
 
 export default function HRDashboard() {
-  const [user, setUser] = useState(() => {
+  const [user] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('user') || '{}');
     } catch {
@@ -47,13 +48,13 @@ export default function HRDashboard() {
   const [tab, setTab] = useState('attendance');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedApplicant, setSelectedApplicant] = useState(null);
-  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [selectedMonth, setSelectedMonth] = useState(() => getCurrentMonthIST());
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingStaff, setEditingStaff] = useState(null);
   const [selectedPassbookStaff, setSelectedPassbookStaff] = useState(null);
   const [newStaff, setNewStaff] = useState({ staff_id: '', name: '', mobile: '', role: 'Staff', password: 'password', base_salary: '', branch: 'Thiruvarur 01' });
   const [error, setError] = useState(null);
-  const [connected, setConnected] = useState(false);
+  const [connected, setConnected] = useState(() => socket.connected);
   const [toast, setToast] = useState(null); // { message, type }
   const navigate = useNavigate();
 
@@ -62,62 +63,64 @@ export default function HRDashboard() {
       navigate('/login');
       return;
     }
-    
-    socket.on('connect', () => setConnected(true));
-    socket.on('disconnect', () => setConnected(false));
-    socket.emit('join-hr');
+
+    const handleConnect = () => {
+      setConnected(true);
+      socket.emit('join-hr');
+    };
+    const handleDisconnect = () => setConnected(false);
+
+    socket.on('connect', handleConnect);
+    socket.on('disconnect', handleDisconnect);
+    socket.on('connect_error', handleDisconnect);
+
+    if (socket.connected) {
+      handleConnect();
+    }
 
     return () => {
-      socket.off('connect');
-      socket.off('disconnect');
+      socket.off('connect', handleConnect);
+      socket.off('disconnect', handleDisconnect);
+      socket.off('connect_error', handleDisconnect);
     };
   }, [user, navigate]);
 
-  useEffect(() => {
-    if (!user.staff_id || user.role?.toLowerCase() !== 'hr') return;
-
-    const refreshData = () => {
-      fetchAll();
-      fetchLeaves();
-      fetchApplicants();
-    };
-
-    // Initial fetch
-    refreshData();
-
-    // Auto-refresh every 10 seconds to keep data updated
-    const interval = setInterval(refreshData, 10000);
-
-    return () => clearInterval(interval);
-  }, [user, selectedMonth]);
-
-  const showToast = (message, type = 'success') => {
+  const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type });
-  };
+  }, []);
 
-  const fetchAll = async () => {
-    setLoading(true);
-    setError(null);
+  const fetchAll = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [staffRes, attendanceRes] = await Promise.allSettled([
         api.get('/hr/staff'),
         api.get('/hr/attendance')
       ]);
-      
-      if (staffRes.status === 'fulfilled') setStaff(staffRes.value.data);
-      else throw new Error('Staff Registry Feed Down');
-      
-      if (attendanceRes.status === 'fulfilled') setAttendance(attendanceRes.value.data);
-      else console.warn('Attendance feed unavailable');
-      
+
+      const errors = [];
+      if (staffRes.status === 'fulfilled') {
+        setStaff(staffRes.value.data || []);
+      } else {
+        const msg = staffRes.reason?.response?.data?.error || staffRes.reason?.message || 'Staff Registry Feed Down';
+        errors.push(`Staff: ${msg}`);
+      }
+
+      if (attendanceRes.status === 'fulfilled') {
+        setAttendance(attendanceRes.value.data || []);
+      } else {
+        const msg = attendanceRes.reason?.response?.data?.error || attendanceRes.reason?.message || 'Attendance feed unavailable';
+        errors.push(`Attendance Logs: ${msg}`);
+      }
+
+      setError(errors.length ? errors.join(' | ') : null);
     } catch (err) {
       setError(err.response?.data?.error || err.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, []);
 
-  const fetchLeaves = async (month) => {
+  const fetchLeaves = useCallback(async (month) => {
     try {
       const m = month || selectedMonth;
       const { data } = await api.get(`/hr/leaves?month=${m}`);
@@ -125,20 +128,36 @@ export default function HRDashboard() {
     } catch (err) {
       console.error('[DEBUG] Leaves Fetch Error:', err);
     }
-  };
+  }, [selectedMonth]);
 
-  const handleMonthChange = (month) => {
-    setSelectedMonth(month);
-    fetchLeaves(month);
-  };
-
-  const fetchApplicants = async () => {
+  const fetchApplicants = useCallback(async () => {
     try {
       const { data } = await api.get('/hr/applicants');
       setApplicants(data || []);
     } catch (err) {
       console.error('[DEBUG] Applicants Fetch Error:', err);
     }
+  }, []);
+
+  useEffect(() => {
+    if (!user.staff_id || user.role?.toLowerCase() !== 'hr') return;
+
+    fetchAll(false);
+    fetchLeaves();
+    fetchApplicants();
+
+    const interval = setInterval(() => {
+      fetchAll(true);
+      fetchLeaves();
+      fetchApplicants();
+    }, 10000);
+
+    return () => clearInterval(interval);
+  }, [user, selectedMonth, fetchAll, fetchLeaves, fetchApplicants]);
+
+  const handleMonthChange = (month) => {
+    setSelectedMonth(month);
+    fetchLeaves(month);
   };
 
   const handleUpdateLeave = async (id, status) => {
@@ -159,8 +178,8 @@ export default function HRDashboard() {
       setSelectedApplicant(null); // Close the modal
       fetchApplicants(); // Refresh the list
       if (action === 'approve') {
-        fetchAll();
-        setProposedSalary('');
+        fetchAll(false);
+        setProposedSalary(15000);
       }
     } catch (err) {
       showToast('Action failed: ' + (err.response?.data?.error || err.message), 'error');
@@ -173,9 +192,9 @@ export default function HRDashboard() {
       await api.put(`/hr/staff/${editingStaff.staff_id}`, editingStaff);
       showToast('Staff Updated Successfully');
       setEditingStaff(null);
-      fetchAll();
+      fetchAll(false);
     } catch (err) {
-      showToast('Update failed', 'error');
+      showToast(err.response?.data?.error || 'Update failed', 'error');
     }
   };
 
@@ -185,9 +204,9 @@ export default function HRDashboard() {
       showToast('Staff Registered Successfully');
       setShowAddModal(false);
       setNewStaff({ staff_id: '', name: '', mobile: '', role: 'Staff', password: 'password', base_salary: '', branch: 'Thiruvarur 01' });
-      fetchAll();
+      fetchAll(false);
     } catch (err) {
-      showToast('Failed to add staff', 'error');
+      showToast(err.response?.data?.error || 'Failed to add staff', 'error');
     }
   };
 
@@ -195,16 +214,17 @@ export default function HRDashboard() {
     if (!window.confirm('Are you sure you want to delete this staff?')) return;
     try {
       await api.delete(`/hr/staff/${id}`);
-      fetchAll();
+      fetchAll(false);
       showToast('Staff member removed');
     } catch (err) {
-      showToast('Delete failed', 'error');
+      showToast(err.response?.data?.error || 'Delete failed', 'error');
     }
   };
 
+  const todayIST = getTodayIST();
   const stats = {
     total: staff.length,
-    working: attendance.filter(a => a.date === new Date().toISOString().split('T')[0]).length
+    working: attendance.filter(a => a.date === todayIST).length
   };
 
   const handleSignOut = () => {
@@ -250,6 +270,7 @@ export default function HRDashboard() {
             <TabButton active={tab === 'tracking'} onClick={() => setTab('tracking')} icon={<Radar className="w-4 h-4" />} label="Monitor" />
             <TabButton active={tab === 'leaves'} onClick={() => setTab('leaves')} icon={<MapPin className="w-4 h-4" />} label="Leaves" />
             <TabButton active={tab === 'applicants'} onClick={() => setTab('applicants')} icon={<Users className="w-4 h-4" />} label="Appr" />
+            <TabButton active={tab === 'payslip'} onClick={() => setTab('payslip')} icon={<Filter className="w-4 h-4" />} label="Payroll" />
           </div>
         </div>
 
@@ -258,7 +279,7 @@ export default function HRDashboard() {
             {error && (
               <div className="bg-rose-500/10 border border-rose-500/20 text-rose-500 p-4 rounded-xl flex items-center justify-between">
                 <p className="text-sm font-bold">⚠️ Error: {error}</p>
-                <button onClick={fetchAll} className="text-xs underline font-black">Retry</button>
+                <button onClick={() => fetchAll(false)} className="text-xs underline font-black">Retry</button>
               </div>
             )}
             
@@ -304,7 +325,6 @@ export default function HRDashboard() {
                     searchTerm={searchTerm}
                     setSearchTerm={setSearchTerm}
                     onSelect={setSelectedApplicant}
-                    onUpdate={handleUpdateApplicant}
                   />
                 )}
 
@@ -312,7 +332,7 @@ export default function HRDashboard() {
                   <AttendanceTable 
                     attendance={attendance} 
                     loading={loading} 
-                    onRefresh={fetchAll} 
+                    onRefresh={() => fetchAll(false)} 
                   />
                 )}
 

@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { X, BookOpen, Calendar, DollarSign, Activity, CheckCircle2, Clock, Briefcase } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { motion } from 'framer-motion';
+import { X, BookOpen, Calendar, DollarSign, Activity, CheckCircle2, Briefcase } from 'lucide-react';
 import axios from 'axios';
+import { getCurrentMonthIST, getPreviousMonthIST, formatTimeIST, formatMonthYearLabel } from '../../../utils/dateUtils';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
 const api = axios.create({ baseURL: `${BASE_URL}/api` });
@@ -11,16 +12,15 @@ export default function StaffPassbookModal({ isOpen, onClose, staffId }) {
   const [profile, setProfile] = useState(null);
   const [payslips, setPayslips] = useState([]);
   const [attendance, setAttendance] = useState([]);
+  const [attendanceMonth, setAttendanceMonth] = useState(''); // '' = Last 60d, 'all' = All, 'YYYY-MM'
+  const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState('payslips');
 
-  useEffect(() => {
-    if (isOpen && staffId) {
-      fetchPassbookData();
-    }
-  }, [isOpen, staffId]);
+  const currentMonthIST = getCurrentMonthIST();
+  const previousMonthIST = getPreviousMonthIST();
 
-  const fetchPassbookData = async () => {
+  const fetchPassbookData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -37,11 +37,41 @@ export default function StaffPassbookModal({ isOpen, onClose, staffId }) {
     } finally {
       setLoading(false);
     }
+  }, [staffId]);
+
+  const fetchFilteredAttendance = useCallback(async (mode) => {
+    if (!staffId) return;
+    setAttendanceLoading(true);
+    try {
+      const query = mode === 'all' ? '?all=true' : mode ? `?month=${mode}` : '';
+      const { data } = await api.get(`/staff/attendance/history/${staffId}${query}`);
+      setAttendance(data || []);
+    } catch (err) {
+      setError(err.response?.data?.error || err.message);
+    } finally {
+      setAttendanceLoading(false);
+    }
+  }, [staffId]);
+
+  useEffect(() => {
+    if (isOpen && staffId) {
+      setAttendanceMonth('');
+      fetchPassbookData();
+    }
+  }, [isOpen, staffId, fetchPassbookData]);
+
+  const handleMonthSwitch = (mode) => {
+    setAttendanceMonth(mode);
+    fetchFilteredAttendance(mode);
   };
 
   if (!isOpen) return null;
 
-  const presentDaysThisMonth = attendance.filter(a => a.status === 'Present').length;
+  const presentDaysCount = attendance.filter((a) =>
+    attendanceMonth
+      ? a.status === 'Present'
+      : a.status === 'Present' && String(a.date || '').startsWith(currentMonthIST)
+  ).length;
   const totalPaid = payslips.reduce((sum, p) => sum + Number(p.net_salary || 0), 0);
 
   return (
@@ -130,8 +160,11 @@ export default function StaffPassbookModal({ isOpen, onClose, staffId }) {
                        <p className="text-2xl font-black text-emerald-400 font-outfit">₹{totalPaid.toLocaleString()}</p>
                     </div>
                     <div className="bg-blue-500/10 border border-blue-500/20 rounded-2xl p-5">
-                       <h3 className="text-[10px] text-blue-500/80 font-black uppercase tracking-widest mb-2 flex items-center gap-2"><Activity className="w-3 h-3"/> Present this Month</h3>
-                       <p className="text-2xl font-black text-blue-400 font-outfit">{presentDaysThisMonth} <span className="text-sm font-bold text-blue-500/50">Days</span></p>
+                       <h3 className="text-[10px] text-blue-500/80 font-black uppercase tracking-widest mb-2 flex items-center gap-2">
+                         <Activity className="w-3 h-3"/>
+                         {attendanceMonth === 'all' ? 'Total Present' : attendanceMonth ? `Present (${attendanceMonth})` : 'Present this Month'}
+                       </h3>
+                       <p className="text-2xl font-black text-blue-400 font-outfit">{presentDaysCount} <span className="text-sm font-bold text-blue-500/50">Days</span></p>
                     </div>
                  </div>
               </div>
@@ -175,7 +208,7 @@ export default function StaffPassbookModal({ isOpen, onClose, staffId }) {
                           <tr key={p.id} className="hover:bg-white/5 transition-colors">
                             <td className="p-4 font-bold text-white flex items-center gap-2">
                                <Calendar className="w-4 h-4 text-slate-500" />
-                               {new Date(p.month_year + "-01").toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+                               {formatMonthYearLabel(p.month_year)}
                             </td>
                             <td className="p-4 font-mono text-slate-300">₹{p.base_salary}</td>
                             <td className="p-4 font-mono text-rose-400">₹{p.deductions}</td>
@@ -193,40 +226,74 @@ export default function StaffPassbookModal({ isOpen, onClose, staffId }) {
                 )}
 
                 {activeTab === 'attendance' && (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-black/20 text-[10px] font-black uppercase tracking-widest text-slate-500">
-                        <tr>
-                          <th className="p-4">Date</th>
-                          <th className="p-4">Check In</th>
-                          <th className="p-4">Check Out</th>
-                          <th className="p-4">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/5">
-                        {attendance.length === 0 ? (
-                          <tr><td colSpan="4" className="p-8 text-center text-slate-500 font-bold text-xs uppercase tracking-widest">No attendance records this month</td></tr>
-                        ) : attendance.map((a) => (
-                          <tr key={a.id} className="hover:bg-white/5 transition-colors">
-                            <td className="p-4 font-bold text-white flex items-center gap-2">
-                               <Calendar className="w-4 h-4 text-slate-500" />
-                               {new Date(a.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
-                            </td>
-                            <td className="p-4 font-mono text-slate-400">
-                               {a.check_in ? new Date(a.check_in).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) : '--'}
-                            </td>
-                            <td className="p-4 font-mono text-slate-400">
-                               {a.check_out ? new Date(a.check_out).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) : '--'}
-                            </td>
-                            <td className="p-4">
-                               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[9px] font-black uppercase tracking-wider bg-blue-500/20 text-blue-400">
-                                 {a.status}
-                               </span>
-                            </td>
-                          </tr>
+                  <div>
+                    {/* Month Selector for Passbook Logs */}
+                    <div className="p-4 border-b border-white/5 flex flex-wrap items-center justify-between gap-3 bg-black/20">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {[
+                          { id: '', label: 'Last 60 Days' },
+                          { id: currentMonthIST, label: 'This Month' },
+                          { id: previousMonthIST, label: 'Last Month' },
+                          { id: 'all', label: 'All History' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.label}
+                            onClick={() => handleMonthSwitch(opt.id)}
+                            className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border transition-all ${
+                              attendanceMonth === opt.id
+                                ? 'bg-cyan-500 text-white border-cyan-500'
+                                : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
                         ))}
-                      </tbody>
-                    </table>
+                      </div>
+                      <input
+                        type="month"
+                        value={attendanceMonth === 'all' ? '' : attendanceMonth}
+                        onChange={(e) => handleMonthSwitch(e.target.value)}
+                        className="bg-slate-900 border border-white/10 rounded-lg px-3 py-1 text-xs text-white focus:border-cyan-500 outline-none"
+                      />
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="bg-black/20 text-[10px] font-black uppercase tracking-widest text-slate-500">
+                          <tr>
+                            <th className="p-4">Date</th>
+                            <th className="p-4">Check In</th>
+                            <th className="p-4">Check Out</th>
+                            <th className="p-4">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/5">
+                          {attendanceLoading ? (
+                            <tr><td colSpan="4" className="p-8 text-center text-slate-400 font-bold text-xs uppercase tracking-widest">Loading attendance records...</td></tr>
+                          ) : attendance.length === 0 ? (
+                            <tr><td colSpan="4" className="p-8 text-center text-slate-500 font-bold text-xs uppercase tracking-widest">No attendance records found</td></tr>
+                          ) : attendance.map((a) => (
+                            <tr key={a.id || a.date} className="hover:bg-white/5 transition-colors">
+                              <td className="p-4 font-bold text-white flex items-center gap-2">
+                                 <Calendar className="w-4 h-4 text-slate-500" />
+                                 {new Date(a.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                              </td>
+                              <td className="p-4 font-mono text-slate-400">
+                                 {formatTimeIST(a.check_in) || '--'}
+                              </td>
+                              <td className="p-4 font-mono text-slate-400">
+                                 {formatTimeIST(a.check_out) || '--'}
+                              </td>
+                              <td className="p-4">
+                                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[9px] font-black uppercase tracking-wider bg-blue-500/20 text-blue-400">
+                                   {a.status}
+                                 </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 )}
               </div>

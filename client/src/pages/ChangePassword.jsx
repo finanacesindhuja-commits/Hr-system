@@ -25,10 +25,10 @@ export default function ChangePassword() {
         staff_id: user.staff_id, 
         new_password: newPassword 
       });
-      user.is_password_set = true;
-      localStorage.setItem('user', JSON.stringify(user));
+      const updatedUser = { ...user, is_password_set: true };
+      localStorage.setItem('user', JSON.stringify(updatedUser));
       navigate('/hr-dashboard');
-    } catch (err) {
+    } catch {
       setError('Update failed');
     }
   };

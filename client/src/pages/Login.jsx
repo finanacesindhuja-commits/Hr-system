@@ -34,9 +34,11 @@ export default function Login() {
       }
     } catch (err) {
       if (!err.response) {
-        setError('Connection failed. Database offline.');
+        setError('Connection failed. Server unreachable.');
+      } else if (err.response.status >= 500) {
+        setError(err.response.data?.error || 'Server error. Please check backend logs.');
       } else {
-        setError('Invalid credentials. Check ID and Password.');
+        setError(err.response.data?.error || 'Invalid credentials. Check ID and Password.');
       }
     } finally {
       setIsSubmitting(false);

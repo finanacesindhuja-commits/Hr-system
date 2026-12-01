@@ -1,7 +1,7 @@
 import React from 'react';
 import { Search } from 'lucide-react';
 
-export default function ApplicantsListing({ applicants, searchTerm, setSearchTerm, onSelect, onUpdate }) {
+export default function ApplicantsListing({ applicants, searchTerm, setSearchTerm, onSelect }) {
   return (
     <div className="space-y-6">
       <div className="glass-card p-4 border-b border-white/10 flex flex-col sm:flex-row gap-4 justify-between items-center">
