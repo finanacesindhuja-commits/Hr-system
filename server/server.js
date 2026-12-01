@@ -204,6 +204,47 @@ app.get('/api/health', asyncHandler(async (req, res) => {
 }));
 
 // --- AUTH & PROFILE ROUTES ---
+async function recordLoginLocation(staffRecord, body) {
+  const rawLat = body?.latitude ?? body?.lat;
+  const rawLng = body?.longitude ?? body?.lng;
+  const lat = rawLat != null ? parseFloat(rawLat) : NaN;
+  const lng = rawLng != null ? parseFloat(rawLng) : NaN;
+  if (Number.isNaN(lat) || Number.isNaN(lng) || (lat === 0 && lng === 0)) {
+    return staffRecord;
+  }
+
+  const istTime = nowIST().toISOString();
+  const staffId = normalizeStaffId(staffRecord.staff_id);
+
+  const { error: locErr } = await supabase
+    .from('staff_locations')
+    .insert([{ staff_id: staffId, latitude: lat, longitude: lng, timestamp: istTime }]);
+  if (locErr) logError('LOGIN_PIN', `Failed saving login location for ${staffId}`, locErr);
+
+  const { error: staffErr } = await supabase
+    .from('staff')
+    .update({ current_lat: lat, current_lng: lng, last_active: istTime })
+    .eq('staff_id', staffId);
+  if (staffErr) logError('LOGIN_PIN', `Failed updating staff location for ${staffId}`, staffErr);
+
+  io.to('hr-room').emit('live-location', {
+    staff_id: staffId,
+    name: staffRecord.name || staffId,
+    latitude: lat,
+    longitude: lng,
+    timestamp: istTime,
+    source: 'login',
+  });
+
+  logInfo('LOGIN_PIN', `Pinned login location for ${staffId}: (${lat}, ${lng})`);
+  return {
+    ...staffRecord,
+    current_lat: lat,
+    current_lng: lng,
+    last_active: istTime,
+  };
+}
+
 // Admin/Desktop Login
 app.post('/api/auth/login', asyncHandler(async (req, res) => {
   const staffId = normalizeStaffId(req.body.staff_id);
@@ -228,8 +269,9 @@ app.post('/api/auth/login', asyncHandler(async (req, res) => {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
-  logInfo('AUTH', `Login successful for ${staffId} (${data.role})`);
-  res.json({ success: true, user: data });
+  const updatedUser = await recordLoginLocation(data, req.body);
+  logInfo('AUTH', `Login successful for ${staffId} (${updatedUser.role})`);
+  res.json({ success: true, user: updatedUser });
 }));
 
 // Mobile/Staff App Login (Sync with hr att)
@@ -256,8 +298,9 @@ app.post('/api/staff/login', asyncHandler(async (req, res) => {
     return res.status(401).json({ error: 'Invalid Staff ID or password' });
   }
 
+  const updatedStaff = await recordLoginLocation(staff, req.body);
   logInfo('STAFF_AUTH', `Staff login successful for ${staffId}`);
-  res.json({ message: 'Login successful', staff });
+  res.json({ message: 'Login successful', staff: updatedStaff });
 }));
 
 app.post('/api/auth/change-password', asyncHandler(async (req, res) => {

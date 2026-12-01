@@ -1,25 +1,85 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { LogIn, Lock, User, ShieldCheck, ArrowRight, AlertCircle } from 'lucide-react';
+import { Lock, User, ShieldCheck, ArrowRight, AlertCircle, MapPin, RefreshCw, ExternalLink } from 'lucide-react';
 import axios from 'axios';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
 const api = axios.create({ baseURL: `${BASE_URL}/api` });
+
+function requestGeoPosition(timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      reject(new Error('Geolocation not supported in this browser'));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        resolve({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+          accuracy: Math.round(pos.coords.accuracy || 0),
+        });
+      },
+      (err) => reject(err),
+      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 30000 }
+    );
+  });
+}
 
 export default function Login() {
   const [staffId, setStaffId] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const [pinStatus, setPinStatus] = useState('pinning'); // 'pinning' | 'pinned' | 'error'
+  const [pinnedLocation, setPinnedLocation] = useState(null);
+  const [pinMessage, setPinMessage] = useState('Pinning current location...');
+
   const navigate = useNavigate();
+
+  const captureLocationPin = useCallback(async (timeoutMs = 8000) => {
+    setPinStatus('pinning');
+    setPinMessage('Pinning current location...');
+    try {
+      const coords = await requestGeoPosition(timeoutMs);
+      setPinnedLocation(coords);
+      setPinStatus('pinned');
+      setPinMessage(`Pinned (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})`);
+      return coords;
+    } catch (geoErr) {
+      setPinStatus('error');
+      if (geoErr?.code === 1) {
+        setPinMessage('Location permission denied. Allow GPS to pin.');
+      } else {
+        setPinMessage('Location unavailable. Tap Pin to retry.');
+      }
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    captureLocationPin(8000);
+  }, [captureLocationPin]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
     setError('');
     setIsSubmitting(true);
     try {
-      const { data } = await api.post('/auth/login', { staff_id: staffId, password });
+      let coords = pinnedLocation;
+      if (!coords && pinStatus !== 'error') {
+        coords = await captureLocationPin(3500);
+      }
+
+      const payload = {
+        staff_id: staffId,
+        password,
+        ...(coords ? { latitude: coords.lat, longitude: coords.lng } : {}),
+      };
+
+      const { data } = await api.post('/auth/login', payload);
       if (data.success) {
         if (data.user.role?.toLowerCase() !== 'hr') {
           setError(`Access Denied: Restricted to HR Administration only.`);
@@ -100,6 +160,51 @@ export default function Login() {
                   onChange={(e) => setPassword(e.target.value)}
                   required
                 />
+              </div>
+            </div>
+
+            {/* Login Location Pin Status */}
+            <div className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border text-xs transition-all ${
+              pinStatus === 'pinned'
+                ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+                : pinStatus === 'pinning'
+                ? 'bg-amber-500/10 border-amber-500/25 text-amber-300'
+                : 'bg-white/5 border-white/10 text-slate-400'
+            }`}>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <MapPin className={`w-4 h-4 flex-shrink-0 ${
+                  pinStatus === 'pinned' ? 'text-emerald-400' : pinStatus === 'pinning' ? 'text-amber-400 animate-pulse' : 'text-slate-400'
+                }`} />
+                <div className="min-w-0">
+                  <p className="text-[10px] font-black uppercase tracking-widest leading-tight">
+                    {pinStatus === 'pinned' ? 'Location Pinned' : pinStatus === 'pinning' ? 'Pinning GPS...' : 'Location Pin'}
+                  </p>
+                  <p className="text-[11px] font-mono truncate opacity-90">{pinMessage}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                {pinnedLocation && (
+                  <a
+                    href={`https://www.google.com/maps?q=${pinnedLocation.lat},${pinnedLocation.lng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="View pinned location on Google Maps"
+                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => captureLocationPin(8000)}
+                  disabled={pinStatus === 'pinning'}
+                  title="Re-pin current location"
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-black uppercase tracking-wider text-white transition-colors disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3 h-3 ${pinStatus === 'pinning' ? 'animate-spin' : ''}`} />
+                  Pin
+                </button>
               </div>
             </div>
 

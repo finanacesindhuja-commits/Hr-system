@@ -1,8 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Clock, RefreshCw, Search, Download, Calendar, LogIn, LogOut, Timer, X } from 'lucide-react';
+import { Clock, RefreshCw, Search, Download, Calendar, LogIn, LogOut, Timer, X, MapPin, Navigation } from 'lucide-react';
 import axios from 'axios';
 import { exportToCSV } from '../../utils/ExportUtils';
 import { formatTimeIST, getCurrentMonthIST, getPreviousMonthIST } from '../../utils/dateUtils';
+import AttendancePinModal from './modals/AttendancePinModal';
+
+function hasValidPin(lat, lng) {
+  const nLat = parseFloat(lat);
+  const nLng = parseFloat(lng);
+  return !Number.isNaN(nLat) && !Number.isNaN(nLng) && (nLat !== 0 || nLng !== 0);
+}
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
 const api = axios.create({ baseURL: `${BASE_URL}/api` });
@@ -32,6 +39,7 @@ export default function AttendanceTable({ attendance, loading, onRefresh }) {
   const [customRecords, setCustomRecords] = useState(null);
   const [customLoading, setCustomLoading] = useState(false);
   const [customError, setCustomError] = useState(null);
+  const [selectedPinRecord, setSelectedPinRecord] = useState(null);
 
   const currentMonth = getCurrentMonthIST();
   const previousMonth = getPreviousMonthIST();
@@ -97,6 +105,8 @@ export default function AttendanceTable({ attendance, loading, onRefresh }) {
       'Check In': formatTimeIST(r.check_in) || '--',
       'Check Out': formatTimeIST(r.check_out) || '--',
       'Duration': calcDuration(r.check_in, r.check_out) || '--',
+      'Check In Pin': hasValidPin(r.check_in_lat, r.check_in_lng) ? `${r.check_in_lat},${r.check_in_lng}` : '--',
+      'Check Out Pin': hasValidPin(r.check_out_lat, r.check_out_lng) ? `${r.check_out_lat},${r.check_out_lng}` : '--',
       'Status': r.status,
     }));
     exportToCSV(exportData, 'Attendance_Report');
@@ -238,6 +248,11 @@ export default function AttendanceTable({ attendance, loading, onRefresh }) {
                   <Timer className="w-3 h-3 text-amber-400" /> Duration
                 </span>
               </th>
+              <th className="p-4">
+                <span className="flex items-center gap-1.5">
+                  <MapPin className="w-3 h-3 text-cyan-400" /> Location Pin
+                </span>
+              </th>
               <th className="p-4 text-right">Status</th>
             </tr>
           </thead>
@@ -247,6 +262,8 @@ export default function AttendanceTable({ attendance, loading, onRefresh }) {
               const outTime = formatTimeIST(row.check_out);
               const duration = calcDuration(row.check_in, row.check_out);
               const isPresent = row.status === 'Present';
+              const hasInPin = hasValidPin(row.check_in_lat, row.check_in_lng);
+              const hasOutPin = hasValidPin(row.check_out_lat, row.check_out_lng);
 
               return (
                 <tr key={row.id || `${row.staff_id}-${row.date}`} className="hover:bg-white/[0.03] transition-colors group">
@@ -291,6 +308,44 @@ export default function AttendanceTable({ attendance, loading, onRefresh }) {
                       <span className="text-slate-600 text-xs">—</span>
                     )}
                   </td>
+                  <td className="p-4">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        onClick={() => setSelectedPinRecord(row)}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border transition-colors ${
+                          hasInPin || hasOutPin
+                            ? 'bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border-cyan-500/30'
+                            : 'bg-white/5 hover:bg-white/10 text-slate-400 border-white/10'
+                        }`}
+                        title="Open day location map & route pins"
+                      >
+                        <MapPin className="w-3 h-3" />
+                        {hasInPin || hasOutPin ? 'View Pin' : 'Day Pin'}
+                      </button>
+                      {hasInPin && (
+                        <a
+                          href={`https://www.google.com/maps?q=${row.check_in_lat},${row.check_in_lng}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition-colors"
+                          title={`Check-In: ${row.check_in_lat}, ${row.check_in_lng}`}
+                        >
+                          <Navigation className="w-2.5 h-2.5" /> In
+                        </a>
+                      )}
+                      {hasOutPin && (
+                        <a
+                          href={`https://www.google.com/maps?q=${row.check_out_lat},${row.check_out_lng}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 transition-colors"
+                          title={`Check-Out: ${row.check_out_lat}, ${row.check_out_lng}`}
+                        >
+                          <Navigation className="w-2.5 h-2.5" /> Out
+                        </a>
+                      )}
+                    </div>
+                  </td>
                   <td className="p-4 text-right">
                     <span className={`px-3 py-1 text-[10px] font-black rounded-full border shadow-lg uppercase ${
                       isPresent
@@ -305,7 +360,7 @@ export default function AttendanceTable({ attendance, loading, onRefresh }) {
             })}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan="6" className="p-12 text-center text-slate-500 font-black italic uppercase tracking-widest text-xs opacity-50">
+                <td colSpan="7" className="p-12 text-center text-slate-500 font-black italic uppercase tracking-widest text-xs opacity-50">
                   {isBusy ? 'Loading attendance logs...' : 'No matching records found.'}
                 </td>
               </tr>
@@ -313,6 +368,11 @@ export default function AttendanceTable({ attendance, loading, onRefresh }) {
           </tbody>
         </table>
       </div>
+
+      <AttendancePinModal
+        record={selectedPinRecord}
+        onClose={() => setSelectedPinRecord(null)}
+      />
     </div>
   );
 }
