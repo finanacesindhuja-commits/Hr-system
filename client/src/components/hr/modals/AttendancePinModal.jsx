@@ -56,7 +56,7 @@ function MapViewportSync({ points }) {
 
 export default function AttendancePinModal({ record, onClose }) {
   const [routeState, setRouteState] = useState({ key: '', points: [] });
-  const [useOsmFallback, setUseOsmFallback] = useState(false);
+  const [useFallbackTiles, setUseFallbackTiles] = useState(false);
 
   const recordKey = record ? `${record.staff_id}-${record.date}` : '';
   const loading = Boolean(record) && routeState.key !== recordKey;
@@ -118,7 +118,7 @@ export default function AttendancePinModal({ record, onClose }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
       <div className="relative w-full max-w-3xl bg-slate-900 border border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="p-5 border-b border-white/10 flex justify-between items-center bg-slate-900/95">
+        <div className="p-4 sm:p-5 border-b border-white/10 flex justify-between items-center bg-slate-900/95 shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-cyan-500/15 border border-cyan-500/30">
               <MapPin className="w-5 h-5 text-cyan-400" />
@@ -140,8 +140,9 @@ export default function AttendancePinModal({ record, onClose }) {
           </button>
         </div>
 
-        {/* Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 border-b border-white/10 bg-slate-950/60">
+        <div className="overflow-y-auto flex-1">
+          {/* Summary Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 border-b border-white/10 bg-slate-950/60">
           <div className="p-3 rounded-xl bg-white/5 border border-white/5">
             <div className="flex items-center justify-between mb-1">
               <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400 flex items-center gap-1">
@@ -204,23 +205,23 @@ export default function AttendancePinModal({ record, onClose }) {
         </div>
 
         {/* Map Area */}
-        <div className="h-[380px] relative bg-slate-950">
+        <div className="h-[340px] sm:h-[380px] relative bg-slate-950">
           {allPoints.length > 0 ? (
             <div className="absolute inset-0">
               <MapContainer center={center} zoom={15} style={{ height: '100%', width: '100%' }}>
                 <MapViewportSync points={allPoints} />
                 <TileLayer
-                  key={useOsmFallback ? 'osm' : 'carto'}
+                  key={useFallbackTiles ? 'esri' : 'osm'}
                   url={
-                    useOsmFallback
-                      ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
-                      : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
+                    useFallbackTiles
+                      ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
+                      : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
                   }
-                  attribution={useOsmFallback ? '&copy; OpenStreetMap contributors' : '&copy; OpenStreetMap &copy; CARTO'}
+                  attribution={useFallbackTiles ? 'Tiles &copy; Esri' : '&copy; OpenStreetMap contributors'}
                   maxZoom={19}
                   eventHandlers={{
                     tileerror: () => {
-                      if (!useOsmFallback) setUseOsmFallback(true);
+                      if (!useFallbackTiles) setUseFallbackTiles(true);
                     },
                   }}
                 />
@@ -271,6 +272,7 @@ export default function AttendancePinModal({ record, onClose }) {
               </p>
             </div>
           )}
+        </div>
         </div>
       </div>
     </div>

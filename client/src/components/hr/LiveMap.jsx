@@ -120,7 +120,7 @@ export default function LiveMap({ socket, staff, attendance }) {
   const [route, setRoute] = useState([]); // [[lat,lng], ...]
   const [loadingRoute, setLoadingRoute] = useState(false);
   const [routeNotice, setRouteNotice] = useState('');
-  const [useOsmFallback, setUseOsmFallback] = useState(false);
+  const [useFallbackTiles, setUseFallbackTiles] = useState(false);
   const movingTimers = useRef({});
   const liveSocketDotsRef = useRef({});
 
@@ -450,17 +450,17 @@ export default function LiveMap({ socket, staff, attendance }) {
           <MapContainer center={centerPosition} zoom={13} style={{ height: '100%', width: '100%', background: '#020617' }}>
             <MapInvalidator />
             <TileLayer
-              key={useOsmFallback ? 'osm' : 'carto'}
+              key={useFallbackTiles ? 'esri' : 'osm'}
               url={
-                useOsmFallback
-                  ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
-                  : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
+                useFallbackTiles
+                  ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
+                  : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
               }
-              attribution={useOsmFallback ? '&copy; OpenStreetMap contributors' : '&copy; OpenStreetMap &copy; CARTO'}
+              attribution={useFallbackTiles ? 'Tiles &copy; Esri' : '&copy; OpenStreetMap contributors'}
               maxZoom={19}
               eventHandlers={{
                 tileerror: () => {
-                  if (!useOsmFallback) setUseOsmFallback(true);
+                  if (!useFallbackTiles) setUseFallbackTiles(true);
                 },
               }}
             />
